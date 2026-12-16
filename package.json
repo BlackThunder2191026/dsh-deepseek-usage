@@ -1,6 +1,6 @@
 {
   "name": "@blackthunder2191026/dsh-deepseek-usage",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": false,
   "description": "DeepSeek API balance in the dsh sidebar plus each turn's cost in CNY under every conversation turn",
   "type": "module",
@@ -37,7 +37,8 @@
     ".": "./lib/index.js"
   },
   "engines": {
-    "node": ">=22.19"
+    "node": ">=22.19",
+    "dsh": "^0.2.2-rc.1"
   },
   "scripts": {
     "prepare": "node tools/prepare.mjs",

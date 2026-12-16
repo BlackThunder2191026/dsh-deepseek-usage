@@ -31,11 +31,15 @@ if (patchName !== manifest.name) findings.push(`patch row name "${patchName}" !=
 if (registeredId !== manifest.name) findings.push(`client module id "${registeredId}" != package name "${manifest.name}"`)
 if (manifest.private === true) findings.push('private: true blocks publishing, which is the only way the plugin market can install it')
 if (manifest.publishConfig?.access !== 'public') findings.push('publishConfig.access is not "public"; a scoped package would publish as restricted')
+if (typeof manifest.engines?.dsh !== 'string' || manifest.engines.dsh.trim() === '') {
+  findings.push('engines.dsh is missing; the plugin market would show no host requirement')
+}
 
 console.log(`  package.json name : ${manifest.name}`)
 console.log(`  patch row name    : ${patchName}`)
 console.log(`  client module id  : ${registeredId}`)
 console.log(`  version           : ${manifest.version}`)
+console.log(`  host requirement  : DSH ${manifest.engines?.dsh ?? '(undeclared)'} / Node ${manifest.engines?.node ?? '(undeclared)'}`)
 console.log(`  private / access  : ${manifest.private} / ${manifest.publishConfig?.access}`)
 console.log(`  files declared    : ${(manifest.files ?? []).join(', ')}`)
 

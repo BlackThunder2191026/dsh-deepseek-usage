@@ -122,6 +122,7 @@ npx @deepseek-ai/dsh plugin --profile desktop remove dsh-deepseek-usage
 
 | 要求 | 说明 |
 |---|---|
+| DSH 版本 | ${pkg.engines?.dsh ?? '^0.2.2-rc.1'}（0.2.2-rc.1 及以上、0.3.0 以下） |
 | 带 Web 界面的 profile | 官方桌面版，或 \`dsh web\` |
 | 提供商 | 只支持 \`deepseek-official\`，且已配好 API Key |
 | Node.js | ${pkg.engines?.node ?? '>=22.19'} |

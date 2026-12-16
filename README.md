@@ -53,7 +53,7 @@ DeepSeek Harness（DSH）插件，用于在界面中实时显示 DeepSeek API �
 | 项目 | 要求 |
 |---|---|
 | 操作系统 | Windows / macOS / Linux 均可 |
-| DSH | 带 Web 界面的 profile（`desktop` 或 `web`）；headless / SDK profile 不生效 |
+| DSH | 版本 `0.2.2-rc.1` 及以上、`0.3.0` 以下（`engines.dsh: ^0.2.2-rc.1`）；需要带 Web 界面的 profile（`desktop` 或 `web`），headless / SDK profile 不生效 |
 | Node.js | ≥ 22.19 |
 | DeepSeek 凭据 | 官方 provider 的 API Key，保存在 `~/.dsh/.credentials.yaml` 的 `DEEPSEEK_API_KEY`，或同名环境变量 |
 | 模型渠道 | 仅支持官方 DeepSeek（`deepseek-official`） |

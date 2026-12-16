@@ -98,6 +98,14 @@ for (const key of REQUIRED_METADATA) {
   if (manifest[key] === undefined) findings.push(`package.json: missing "${key}"`)
 }
 
+// The plugin market shows "宿主需求" / host requirement from `engines.dsh`
+// (falling back to @deepseek-ai/dsh peer dependencies), and the host's own
+// install gate uses the same declaration. Without it the market card reads
+// "未声明宿主要求" and users cannot tell which DSH release lines work.
+if (typeof manifest.engines?.dsh !== 'string' || manifest.engines.dsh.trim() === '') {
+  findings.push('package.json: missing "engines.dsh" — the plugin market would show no host requirement')
+}
+
 // The names dsh keys on must agree, or the plugin mounts nothing.
 //
 // The row `name` is read with a YAML-tolerant pattern rather than a single
