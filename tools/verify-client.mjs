@@ -183,8 +183,9 @@ const breakdown = TurnBreakdown({
   model: 'deepseek-flash',
   rate: 'peak',
   steps: 7,
-  // Search is billed per request from 2026-11-01: 5 CNY per 1,000.
-  search: { requests: 3, amount: 0.015, perThousand: 5 },
+  // Search was billed per request only from 2026-11-01 00:00 to 2026-11-18
+  // 12:00 Beijing (5 CNY per 1,000): a request inside that window is billable.
+  search: { requests: 3, billable: 3, amount: 0.015, perThousand: 5 },
   symbol: '¥',
 })
 const breakdownText = textOf(breakdown)
@@ -218,6 +219,43 @@ if (!breakdownText.includes('¥5 / 千次')) throw new Error(`search unit price 
   )
   if (legacy.includes('搜索请求')) throw new Error('breakdown renders a search row without a search payload')
   console.log('legacy payload renders no search row')
+}
+// Requests at/after the 2026-11-18 12:00 Beijing cutoff add no per-request fee:
+// their returned context is billed as tokens, so the row names that instead of
+// quoting a per-thousand price it does not charge.
+{
+  const postCutoff = textOf(
+    TurnBreakdown({
+      tokens: { uncachedInput: 1000, cacheHit: 0, cacheWrite: 0, output: 100, reasoning: 0 },
+      rates: { hit: 0.04, miss: 2, output: 8 },
+      model: 'deepseek-flash',
+      rate: 'offPeak',
+      steps: 1,
+      search: { requests: 2, billable: 0, amount: 0, perThousand: 5 },
+      symbol: '¥',
+    }),
+  )
+  if (!postCutoff.includes('2 次')) throw new Error(`post-cutoff search count not rendered: ${postCutoff}`)
+  if (!postCutoff.includes('按 token 计费')) throw new Error(`post-cutoff search row lost its billing mode: ${postCutoff}`)
+  if (postCutoff.includes('¥5 / 千次')) throw new Error(`post-cutoff search row still quotes a per-request price: ${postCutoff}`)
+  console.log('post-cutoff payload names token billing')
+}
+// An older host that publishes no `billable` field keeps the legacy unit-price
+// cell, so upgrading only the browser half still renders a sensible row.
+{
+  const olderHost = textOf(
+    TurnBreakdown({
+      tokens: { uncachedInput: 1000, cacheHit: 0, cacheWrite: 0, output: 100, reasoning: 0 },
+      rates: { hit: 0.04, miss: 2, output: 8 },
+      model: 'deepseek-flash',
+      rate: 'offPeak',
+      steps: 1,
+      search: { requests: 1, amount: 0.005, perThousand: 5 },
+      symbol: '¥',
+    }),
+  )
+  if (!olderHost.includes('¥5 / 千次')) throw new Error(`older host lost its legacy unit price: ${olderHost}`)
+  console.log('older host keeps legacy search unit price')
 }
 if (breakdownText.includes('$')) throw new Error(`breakdown still shows a USD figure: ${breakdownText}`)
 if (breakdownText.includes('美元')) throw new Error(`breakdown still mentions USD in its copy: ${breakdownText}`)

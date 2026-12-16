@@ -64,7 +64,7 @@ allowBuilds:
 
 ```sh
 # 下载后在下载目录执行
-npx @deepseek-ai/dsh plugin --profile desktop add ./blackthunder2191026-dsh-deepseek-usage-1.2.0.tgz
+npx @deepseek-ai/dsh plugin --profile desktop add ./blackthunder2191026-dsh-deepseek-usage-1.2.1.tgz
 ```
 
 ### ⚠️ 从旧版本（不带 scope 的 `dsh-deepseek-usage`）升级
@@ -138,21 +138,21 @@ npm publish                   # publishConfig.access=public 已配置，scoped �
   花费(CNY) = 未命中输入 × miss价
             + (缓存命中输入 + 缓存写入) × hit价
             + 输出 × output价
-            + 搜索请求次数 / 1000 × 搜索价
+            + 窗口内搜索请求次数 / 1000 × 搜索价（仅 2026-11-01 00:00 ~ 2026-11-18 12:00 北京时间）
   ```
 
   价目表来自**官方中文定价页**（<https://api-docs.deepseek.com/zh-cn/quick_start/pricing/>），单位就是**元 / 百万 tokens**，与余额同币种。缓存写入按未命中价计。
 
   > 早期版本用的是**英文页的美元表**，再乘一个 `usdToCny`（我当时填 7.1）换成人民币。那是错的：中文页并不是英文页的固定换算——`0.02/0.003 = 6.6667`（Flash）而 `0.15/0.022 = 6.8182`（Pro），是**各自独立定价**。用 7.1 去折美元表，得到的数字官方两边都对不上（实测偏高约 6%）。现在直接采用中文页的元价，**插件里不再有任何汇率**。
-- **搜索/抓取按次计费**（2026-11-01 00:00 起）：官方英文/中文定价页均写明 Search 与 Fetch 各 **5 元 / 1,000 次成功请求**，而 DSH 这类 harness 早就在通过 Server 端工具调用使用这两个接口——此前**不计费**，从北京时间 2026-11-01 00:00 开始按次收费。插件据此增加了第四项：
+- **搜索/抓取请求费只存在于一个限时窗口**（北京时间 2026-11-01 00:00 ~ 2026-11-18 12:00）：Search 与 Fetch 的独立 API 各 **5 元 / 1,000 次成功请求**；而模型调用触发的服务端搜索/抓取，官方规定 2026-11-01 00:00 至 2026-11-18 12:00 按次收费，**自 2026-11-18 12:00 起工具调用本身不再计费**——工具返回的结果拼进上下文，按模型 Token 用量计费（已含在 token 三项里）。因此插件只对落在该窗口内的 `web/deepseek-search-llm-request` 事件加收请求费：
 
   ```
-  搜索花费 = 请求次数 / 1000 × 5 元
+  搜索请求费 = 窗口内请求次数 / 1000 × 5 元
   ```
 
-  计数依据是会话日志里的 `web/deepseek-search-llm-request` 事件：DSH 的搜索提供方每发起一次带原生 `web_search` 服务器工具的 Messages 请求就落一条，一条即一次计费请求。该事件本身不带轮次号，插件按「事件落在哪个尚未结束的轮次里」归属。
-  
-  > 两个保守之处：其一，一次请求里服务器端可能执行多次原生搜索（`max_uses` 上限 5），插件只按请求数计，因此**偏低估**；其二，`web_fetch` 抓取在本机的日志里没有对应事件（抓取未走 DeepSeek 计费端点），因此**未计入**。想要更保守的估算，把 `search.perThousand` 调大即可；只想算 token 费就设为 `0`。
+  计数依据是会话日志里的 `web/deepseek-search-llm-request` 事件：DSH 的搜索提供方每发起一次带原生 `web_search` 服务器工具的 Messages 请求就落一条。该事件本身不带轮次号，插件按「事件落在哪个尚未结束的轮次里」归属，并按事件时间判断是否在窗口内（事件缺时间时用轮次结束时间兜底）。窗口之后，展开明细里的搜索行第三列显示「按 token 计费」，不再显示「¥5 / 千次」。
+
+  > 注意：`web_fetch` 在本机日志里没有对应事件；独立 Search / Fetch API 的调用本插件也看不到，因此只统计日志中可见的 DeepSeek 搜索请求。`search.perThousand` 只影响窗口内的历史轮次；设为 `0` 则完全不算搜索请求费。
 - 高峰/低谷自动判断：高峰为**北京时间周一至周五 09:00–12:00 与 14:00–18:00**（即 01:00–04:00 与 06:00–10:00 UTC），其余时段（含周末）为低谷，费率为高峰的一半。中国法定节假日无法自动识别，那几天会按高峰计（偏高）。
 - 花费与余额同为人民币，可直接相减；**没有任何汇率换算**。
 - **只有已经结束的轮次才计价**（日志里 `turn/end` 已落盘）。进行中的这一轮显示「花费统计中…」，结束后自动出现金额。
@@ -170,7 +170,7 @@ npm publish                   # publishConfig.access=public 已配置，scoped �
 
 ```yaml
 - id: deepseek-usage
-  name: dsh-deepseek-usage
+  name: '@blackthunder2191026/dsh-deepseek-usage'
   config:
     apiKeyEnv: DEEPSEEK_API_KEY   # 凭据引用名，同时作为环境变量名
     baseURL: https://api.deepseek.com
@@ -187,8 +187,8 @@ npm publish                   # publishConfig.access=public 已配置，scoped �
         hit:    { peak: 0.3,  offPeak: 0.15 }
         miss:   { peak: 9,    offPeak: 4.5 }
         output: { peak: 27,   offPeak: 13.5 }
-    search:                       # 元 / 千次成功请求（官方 Search 与 Fetch 同价）
-      perThousand: 5              # 设为 0 则只算 token 费
+    search:                       # 元 / 千次成功请求（仅窗口内：2026-11-01 00:00 ~ 2026-11-18 12:00 北京时间）
+      perThousand: 5              # 设为 0 则完全不算搜索请求费；窗口外的搜索按 token 计费
 ```
 
 价格随 DeepSeek 官方调整而变，请对照 <https://api-docs.deepseek.com/zh-cn/quick_start/pricing/> 更新 `models` 与 `search`。**注意别用英文页的美元价**——两页不是固定汇率关系。
@@ -242,13 +242,13 @@ curl "http://127.0.0.1:<port>/deepseek-usage/summary?debug=1"
 其中思考      4,096
 模型          deepseek-flash  高峰价
 步数          7
-搜索请求      3 次          ¥5 / 千次
+搜索请求      3 次          ¥5 / 千次        （窗口内；窗口外显示「按 token 计费」）
 ```
 
-- 单价直接取自官方中文页，**没有经过任何换算**。token 行是 `元 / 百万 tokens`，搜索行是 `元 / 千次请求`，单位写在每个单元格里，所以表头只写「单价」；
-- 搜索行只有宿主回传了 `entry.search` 才渲染，旧版宿主配新版浏览器半也不会出错；
+- 单价直接取自官方中文页，**没有经过任何换算**。token 行是 `元 / 百万 tokens`，搜索行在窗口内是 `元 / 千次请求`，窗口外是「按 token 计费」，单位写在每个单元格里，所以表头只写「单价」；
+- 搜索行只有宿主回传了 `entry.search` 才渲染，旧版宿主配新版浏览器半也不会出错；宿主同时回传 `billable`（窗口内计费请求数），旧版宿主没有该字段时仍按原样显示单价；
 - token 数按千分位显示；`其中思考` 是输出中属于思考模式的那部分；
-- 想改成双币并列或其他排版，只需调整 `TurnBreakdown` 的渲染，`entry.rates`（`{ hit, miss, output }`）、`entry.tokens` 与 `entry.search`（`{ requests, amount, perThousand }`）都由 host 提供。
+- 想改成双币并列或其他排版，只需调整 `TurnBreakdown` 的渲染，`entry.rates`（`{ hit, miss, output }`）、`entry.tokens` 与 `entry.search`（`{ requests, billable, amount, perThousand }`）都由 host 提供。
 
 ## 一个已修掉的坑：owner currency 的真实形状
 
@@ -268,8 +268,7 @@ const tail = renderSlot("conversation.chat.turnTail", {
 ## 已知边界
 
 - 余额接口不返回 token 明细，因此花费完全由本地价目表推算；DeepSeek 调整价格后需要手动更新配置里的 `models` 与 `search`。
-- 搜索花费按「日志里可见的 DeepSeek 搜索请求」计，一次请求内服务器端可能执行多次原生搜索（`max_uses` 上限 5），所以该项**偏低估**；`web_fetch` 在本机日志里没有计费事件，未计入。
+- 搜索请求费只按官方窗口（2026-11-01 00:00 ~ 2026-11-18 12:00 北京时间）内的 `web/deepseek-search-llm-request` 事件计；窗口外按 token 计费。`web_fetch` 在本机日志里没有计费事件，独立 API 调用也不可见，因此独立计费部分可能偏低估（窗口期内一次请求内服务器端可执行多次原生搜索，`max_uses` 上限 5）。
 - 中国法定节假日无法自动识别，那几天会被按高峰价计算（偏高）。
 - 余额接口返回的币种若与 `currency` 不一致，会退化为接口返回的第一个币种；此时价目表的币种与余额不同，两者不能相减，金额仅作参考。
-- 单次返回最多 `maxTurns`（默认 300）轮；更早的轮次不在响应里，会退化为「本轮进行中」提示。
 - 单次返回最多 `maxTurns`（默认 300）轮；更早的轮次不在响应里，会退化为「本轮进行中」提示。

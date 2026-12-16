@@ -37,7 +37,8 @@ const config = {
     },
   },
   money: { digitsLarge: 2, digitsSmall: 4 },
-  // 5 CNY per 1,000 Search/Fetch requests, billed from 2026-11-01 00:00 Beijing.
+  // 5 CNY per 1,000 Search/Fetch requests, billed only inside the official
+  // window: 2026-11-01 00:00 to 2026-11-18 12:00 Beijing.
   search: { perThousand: 5 },
 }
 
@@ -145,9 +146,55 @@ for (const key of keys.slice(-limit)) {
       `CNY ${entry.amount.toFixed(4).padStart(9)}  ` +
       `单价 miss=${entry.rates.miss} hit=${entry.rates.hit} out=${entry.rates.output}  ` +
       `in=${entry.tokens.uncachedInput} hit=${entry.tokens.cacheHit} out=${entry.tokens.output} ` +
-      `search=${entry.search.requests} steps=${entry.steps}`,
+      `search=${entry.search.requests}/${entry.search.billable} steps=${entry.steps}`,
   )
 }
 const allTotal = keys.reduce((sum, key) => sum + turns[String(key)].amount, 0)
 console.log(`session total (all priced turns): CNY ${allTotal.toFixed(4)}`)
 void shown
+
+// Synthetic logs pin the per-request Search window: a request before
+// 2026-11-01 00:00 Beijing was free for harness users, one inside the window
+// cost 5 CNY / 1,000, and from 2026-11-18 12:00 Beijing the tool call itself is
+// free — its returned context is billed as tokens, which the token component
+// (1M miss + 1M output at peak = 10 CNY) already covers.
+{
+  const at = (iso) => Date.parse(iso)
+  const makeTurn = (turn, searchTimes) => [
+    { type: 'request/header', data: { header: { config: { model: 'deepseek-flash' } } } },
+    { type: 'turn/start', data: { turn }, time: at('2026-11-10T10:00:00+08:00') },
+    ...searchTimes.map((time) => ({ type: 'web/deepseek-search-llm-request', data: {}, time: at(time) })),
+    {
+      type: 'assistant/message',
+      data: {
+        turn,
+        usage: { inputTokens: 1000000, outputTokens: 1000000, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 },
+      },
+      time: at('2026-11-10T10:00:00+08:00'),
+    },
+    { type: 'turn/end', data: { turn }, time: at('2026-11-10T10:00:00+08:00') },
+  ]
+  const cases = [
+    { label: 'before window', turn: 1, times: ['2026-10-31T23:59:59+08:00'], billable: 0, amount: 0 },
+    { label: 'inside window', turn: 2, times: ['2026-11-18T11:59:59+08:00'], billable: 1, amount: 0.005 },
+    { label: 'at cutoff', turn: 3, times: ['2026-11-18T12:00:00+08:00'], billable: 0, amount: 0 },
+    {
+      label: 'straddling cutoff',
+      turn: 4,
+      times: ['2026-11-18T11:00:00+08:00', '2026-11-18T13:00:00+08:00'],
+      billable: 1,
+      amount: 0.005,
+    },
+  ]
+  for (const c of cases) {
+    const priced = computeTurnCosts(makeTurn(c.turn, c.times), config)[String(c.turn)]
+    if (!priced) throw new Error(`${c.label}: turn was not priced`)
+    if (priced.search.requests !== c.times.length) throw new Error(`${c.label}: requests ${priced.search.requests} != ${c.times.length}`)
+    if (priced.search.billable !== c.billable) throw new Error(`${c.label}: billable ${priced.search.billable} != ${c.billable}`)
+    if (Math.abs(priced.search.amount - c.amount) > 1e-9) throw new Error(`${c.label}: search amount ${priced.search.amount} != ${c.amount}`)
+    if (Math.abs(priced.amount - (priced.tokenAmount + c.amount)) > 1e-6) {
+      throw new Error(`${c.label}: total ${priced.amount} != tokenAmount ${priced.tokenAmount} + ${c.amount}`)
+    }
+    console.log(`window ${c.label}: requests=${priced.search.requests} billable=${priced.search.billable} search=${priced.search.amount}`)
+  }
+}

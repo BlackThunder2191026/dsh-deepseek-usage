@@ -188,12 +188,12 @@ console.log(`[4] client artifact: ${clientPath} (${stats.size} bytes)`)
 
 const source = bytes.toString('utf8')
 if (!source.includes('__ModuleLoader__.load')) throw new Error('[4] client artifact does not register through window.__ModuleLoader__.load')
-const registered = /__ModuleLoader__\.load\(\{\s*id:\s*"([^"]+)"/.exec(source)
+const registered = moduleIdOf(source)
 if (!registered) throw new Error('[4] client artifact registers no module id')
-if (registered[1] !== manifest.name) {
-  throw new Error(`[4] client artifact registers id "${registered[1]}" but the package is "${manifest.name}"`)
+if (registered !== manifest.name) {
+  throw new Error(`[4] client artifact registers id "${registered}" but the package is "${manifest.name}"`)
 }
-console.log(`[4] registers module id: ${registered[1]}`)
+console.log(`[4] registers module id: ${registered}`)
 
 for (const dependency of declared.inject ?? []) {
   const resolved = resolveFromProfile(dependency)

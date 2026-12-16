@@ -33,10 +33,11 @@
             output: { peak: 27, offPeak: 13.5 }
         # Fallback rates for a model absent from the table.
         defaultModel: deepseek-flash
-        # Search and Fetch are billed per successful request, not per token:
-        # 5 CNY per 1,000 requests. They were free for harness users until
-        # 2026-11-01 00:00 Beijing time, which is why this is priced separately
-        # from the token table. Set perThousand to 0 to price tokens only.
+        # Search and Fetch tool calls were billed per request (5 CNY per 1,000)
+        # only inside the official window 2026-11-01 00:00 – 2026-11-18 12:00
+        # Beijing time; before it they were free, and after it the tool call is
+        # free while its returned context is billed as tokens (already priced by
+        # `models`). Set perThousand to 0 to drop the in-window request fee too.
         search:
           perThousand: 5
         # Compact money format: fraction digits for large and small amounts.
