@@ -3,7 +3,7 @@
 一个 DeepSeek Harness (dsh) 插件，做两件事：
 
 1. **侧边栏余额**：在左下角「设置」旁边实时显示 DeepSeek 账户余额（默认每 60 秒刷新；点击可展开充值余额 / 赠送余额并手动刷新；侧栏收窄成图标栏时显示为彩色状态点）。
-2. **每轮对话花费**：在每一轮对话底部的信息栏里额外显示**这一轮花了多少钱**，点击可展开三列明细（项目 / tokens / 单价）。
+2. **每轮对话花费**：在每一轮对话底部的信息栏里额外显示**这一轮花了多少钱**，点击可展开三列明细（项目 / tokens / 单价）；同一行还在「本轮花费」后面显示**任务总花费**（本会话所有已计价轮次之和）。
 
 > 只适用于**官方 DeepSeek（`deepseek-official`）** 且在**带 Web 界面的 profile**（`desktop` 或 `web`）里使用。用其他 provider 时余额读不到、也不该按 DeepSeek 价目计价。
 
@@ -64,7 +64,7 @@ allowBuilds:
 
 ```sh
 # 下载后在下载目录执行
-npx @deepseek-ai/dsh plugin --profile desktop add ./blackthunder2191026-dsh-deepseek-usage-1.1.0.tgz
+npx @deepseek-ai/dsh plugin --profile desktop add ./blackthunder2191026-dsh-deepseek-usage-1.2.0.tgz
 ```
 
 ### ⚠️ 从旧版本（不带 scope 的 `dsh-deepseek-usage`）升级
@@ -223,11 +223,13 @@ curl "http://127.0.0.1:<port>/deepseek-usage/summary?debug=1"
 
 ## 显示口径：只用余额币种
 
-界面上不出现美元。每轮那一行只有一个金额胶囊：
+界面上不出现美元。每轮那一行的「本轮花费」胶囊后面紧跟「任务总花费」：
 
 ```
-本轮花费 ¥0.6111
+本轮花费 ¥0.6111   任务总花费 ¥0.7345
 ```
+
+任务总花费是宿主为该会话返回的所有已计价轮次 `amount` 之和（含当前这一轮），直接在浏览器侧从同一份 `turns` 数据聚合，不需要新增接口；未计价或金额非法的轮次按 0 计，不会把 NaN 带进总和。
 
 点开后是三列表格（表头写明每一列是什么）：
 

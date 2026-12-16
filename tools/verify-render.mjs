@@ -59,7 +59,8 @@ const server = createServer((_request, response) => {
         at: Date.now(),
       },
       sessionId: 'session-stub',
-      turns: { 7: STUB_TURN },
+      // Two priced Turns so the task total has something to sum: 0.6111 + 0.1234.
+      turns: { 7: STUB_TURN, 8: { ...STUB_TURN, turn: 8, amount: 0.1234 } },
       serverTime: Date.now(),
     }),
   )
@@ -258,6 +259,13 @@ if (tail.text.includes('tokens')) throw new Error(`collapsed row still carries a
 // The balance currency is the only money on the row: no USD surface remains.
 if (tail.text.includes('$')) throw new Error(`turn tail still shows a USD figure: ${tail.text}`)
 if (!tail.text.includes('¥')) throw new Error(`turn tail shows no converted amount: ${tail.text}`)
+// The task total is the sum of every priced Turn, shown beside the per-Turn pill:
+// 0.6111 + 0.1234 = 0.7345.
+if (!tail.text.includes('任务总花费')) throw new Error(`turn tail has no task total label: ${tail.text}`)
+if (!tail.text.includes('0.7345')) throw new Error(`turn tail has no task total: ${tail.text}`)
+if ((tail.text.match(/任务总花费/g) ?? []).length !== 1) {
+  throw new Error(`task total should appear exactly once: ${tail.text}`)
+}
 
 // The owner currency in this assembly is a TurnLocation object, not a number.
 // Rendering the same Turn through that shape must produce the same amount —
