@@ -295,4 +295,151 @@ const dashes = (noRates.match(/—/g) ?? []).length
 if (dashes < 4) throw new Error(`priceless rows did not render their placeholder dashes (${dashes}): ${noRates}`)
 console.log(`priceless payload renders ${dashes} explicit dashes`)
 
+// The expanded panel carries a title row with an explicit close button.
+const findAll = (node, match) => {
+  const out = []
+  const visit = (n) => {
+    if (n === null || n === undefined || typeof n !== 'object') return
+    if (Array.isArray(n)) {
+      n.forEach(visit)
+      return
+    }
+    if (typeof n.type === 'function') {
+      visit(n.type(n.props))
+      return
+    }
+    if (match(n)) out.push(n)
+    visit(n.children)
+  }
+  visit(node)
+  return out
+}
+{
+  let closed = 0
+  const withClose = TurnBreakdown({
+    tokens: { uncachedInput: 1, cacheHit: 0, cacheWrite: 0, output: 1, reasoning: 0 },
+    rates: { hit: 0.04, miss: 2, output: 8 },
+    model: 'deepseek-flash',
+    rate: 'peak',
+    steps: 1,
+    symbol: '¥',
+    onClose: () => {
+      closed += 1
+    },
+  })
+  const closeButton = findAll(withClose, (node) => node?.type === 'button').find((node) =>
+    String(node.props?.className ?? '').includes('dsu-close'),
+  )
+  if (!closeButton) throw new Error('expanded breakdown renders no close button')
+  if (textOf(withClose).indexOf('关闭') === -1) throw new Error('expanded breakdown has no close label')
+  closeButton.props.onClick()
+  if (closed !== 1) throw new Error(`close button did not invoke onClose (${closed})`)
+  console.log('expanded breakdown close button wired: true')
+}
+
+// The task-total panel aggregates every priced Turn in the session.
+const TotalBreakdown = exported.TotalBreakdown
+if (typeof TotalBreakdown !== 'function') throw new Error('TotalBreakdown is not exported for testing')
+const firstTurn = {
+  tokens: {
+    input: 1448722,
+    uncachedInput: 196882,
+    cacheHit: 1251840,
+    cacheWrite: 0,
+    output: 20902,
+    reasoning: 4096,
+    total: 1469624,
+  },
+  rates: { hit: 0.04, miss: 2, output: 8 },
+  model: 'deepseek-flash',
+  rate: 'peak',
+  steps: 7,
+  amount: 0.6111,
+  search: { requests: 3, billable: 3, amount: 0.015, perThousand: 5 },
+}
+const secondTurn = {
+  tokens: { input: 1100, uncachedInput: 1000, cacheHit: 0, cacheWrite: 0, output: 100, reasoning: 0, total: 1100 },
+  rates: { hit: 0.3, miss: 9, output: 27 },
+  model: 'deepseek-v4-pro',
+  rate: 'offPeak',
+  steps: 1,
+  amount: 0.1234,
+  search: { requests: 2, billable: 0, amount: 0, perThousand: 5 },
+}
+const totalPanel = TotalBreakdown({
+  turns: { 7: firstTurn, 8: secondTurn },
+  symbol: '¥',
+  onClose: () => {},
+})
+const totalText = textOf(totalPanel)
+const totalTable = renderDeep(totalPanel.children)
+const totalHeaderCells = totalTable.filter((cell) => String(cell?.props?.className ?? '').includes('dsu-head'))
+if (totalHeaderCells.length !== 3) throw new Error(`total panel expected three header cells, found ${totalHeaderCells.length}`)
+for (const expectedText of [
+  '任务总花费明细',
+  '¥0.7345',
+  '197,882',
+  '1,251,840',
+  '21,002',
+  '4,096',
+  '模型',
+  'deepseek-flash、deepseek-v4-pro',
+  '多档',
+  '高峰+低谷',
+  '步数',
+  '8',
+  '已计价轮次',
+  '2 轮',
+  '搜索请求',
+  '5 次',
+  '¥5 / 千次',
+]) {
+  if (!totalText.includes(expectedText)) throw new Error(`total panel missing ${expectedText}: ${totalText}`)
+}
+if (/NaN|undefined|\[object/.test(totalText)) throw new Error(`total panel leaked a malformed value: ${totalText}`)
+console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(0, 180)}`)
+
+// A single-priced session keeps the concrete unit price and peak label.
+{
+  const singleText = textOf(TotalBreakdown({ turns: { 7: firstTurn }, symbol: '¥' }))
+  if (!singleText.includes('¥2 / 百万')) throw new Error(`single-rate total lost its unit price: ${singleText}`)
+  if (!singleText.includes('¥0.04 / 百万')) throw new Error(`single-rate total lost its hit price: ${singleText}`)
+  if (!singleText.includes('¥8 / 百万')) throw new Error(`single-rate total lost its output price: ${singleText}`)
+  if (!singleText.includes('高峰价')) throw new Error(`single-rate total lost its peak label: ${singleText}`)
+  if (singleText.includes('多档')) throw new Error(`single-rate total claimed mixed rates: ${singleText}`)
+  if (!singleText.includes('1 轮')) throw new Error(`single-turn total lost its turn count: ${singleText}`)
+}
+
+// Task-total search line follows the same window rule as a single Turn.
+{
+  const postCutoffText = textOf(TotalBreakdown({ turns: { 8: secondTurn }, symbol: '¥' }))
+  if (!postCutoffText.includes('2 次')) throw new Error(`post-cutoff total search lost count: ${postCutoffText}`)
+  if (!postCutoffText.includes('按 token 计费')) throw new Error(`post-cutoff total search lost billing mode: ${postCutoffText}`)
+  if (postCutoffText.includes('¥5 / 千次')) throw new Error(`post-cutoff total search still quotes per-request fee: ${postCutoffText}`)
+  const olderHostText = textOf(
+    TotalBreakdown({
+      turns: { 7: { ...firstTurn, search: { requests: 1, amount: 0.005, perThousand: 5 } } },
+      symbol: '¥',
+    }),
+  )
+  if (!olderHostText.includes('¥5 / 千次')) throw new Error(`older host total lost legacy search price: ${olderHostText}`)
+}
+
+// Malformed Turns must not poison the aggregate.
+{
+  const brokenText = textOf(
+    TotalBreakdown({
+      turns: {
+        1: firstTurn,
+        2: { amount: Number.NaN, tokens: { output: Number.NaN } },
+        3: null,
+      },
+      symbol: '¥',
+    }),
+  )
+  if (/NaN|undefined/.test(brokenText)) throw new Error(`malformed Turns leaked into total panel: ${brokenText}`)
+  if (!brokenText.includes('2 轮')) throw new Error(`non-object Turn should still count as a priced entry? ${brokenText}`)
+  console.log('malformed Turns are ignored safely')
+}
+
 console.log('\nclient bundle OK')

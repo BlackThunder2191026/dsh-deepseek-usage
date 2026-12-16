@@ -305,5 +305,114 @@ const trigger = findFirst(tail.tree, (node) => node?.type === 'button')
 if (!trigger || typeof trigger.props.onClick !== 'function') throw new Error('turn tail rendered no trigger')
 console.log('cost trigger wired: true')
 
+// --- pill disclosure: task total panel, exclusive highlight, close --------
+/** Flatten a tree including hook-free function components (panels are stateless). */
+function fullTextOf(node) {
+  if (node === null || node === undefined || node === false) return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(fullTextOf).join(' ')
+  if (typeof node === 'object') {
+    if (typeof node.type === 'function') return fullTextOf(node.type(node.props))
+    return fullTextOf(node.children)
+  }
+  return ''
+}
+/** Collect every rendered node matching a predicate, expanding panels. */
+function allNodes(node, match) {
+  const out = []
+  const visit = (n) => {
+    if (n === null || n === undefined || typeof n !== 'object') return
+    if (Array.isArray(n)) {
+      n.forEach(visit)
+      return
+    }
+    if (typeof n.type === 'function') {
+      visit(n.type(n.props))
+      return
+    }
+    if (match(n)) out.push(n)
+    visit(n.children)
+  }
+  visit(node)
+  return out
+}
+if (!bundle.includes('.dsu-pill-button[aria-expanded="true"]')) {
+  throw new Error('bundle has no style rule highlighting the expanded pill')
+}
+if (!bundle.includes('.dsu-close')) throw new Error('bundle has no style rule for the close button')
+
+const tailSeat = seat('deepseek-usage-turn-cost')
+const readPills = () => {
+  const tree = renderComponent(tailSeat, tailProps).tree
+  const buttons = allNodes(tree, (node) => node?.type === 'button')
+  const cost = buttons.find((node) => fullTextOf(node).includes('本轮花费'))
+  const total = buttons.find((node) => fullTextOf(node).includes('任务总花费'))
+  if (!cost || !total) throw new Error('cost/total pill buttons missing from the row')
+  return { tree, cost, total }
+}
+let row = readPills()
+if (row.cost.props['aria-expanded'] !== false) throw new Error('cost pill should start collapsed')
+if (row.total.props['aria-expanded'] !== false) throw new Error('total pill should start collapsed')
+
+// Open the task-total panel from its pill.
+row.total.props.onClick()
+row = readPills()
+if (row.total.props['aria-expanded'] !== true) throw new Error('total pill not marked expanded after opening')
+if (row.cost.props['aria-expanded'] !== false) throw new Error('cost pill highlighted while total panel is open')
+const totalText = fullTextOf(row.tree).replace(/\s+/g, ' ').trim()
+console.log(`task total panel: ${totalText}`)
+for (const piece of [
+  '任务总花费明细',
+  '¥0.7345',
+  '项目',
+  'tokens',
+  '单价',
+  '未命中输入',
+  '393,764',
+  '2,503,680',
+  '41,804',
+  '8,192',
+  'deepseek-flash',
+  '高峰价',
+  '已计价轮次',
+  '2 轮',
+]) {
+  if (!totalText.includes(piece)) throw new Error(`task total panel missing ${piece}: ${totalText}`)
+}
+const totalClose = allNodes(
+  row.tree,
+  (node) => node?.type === 'button' && String(node.props?.className ?? '').includes('dsu-close'),
+)
+if (totalClose.length !== 1) throw new Error(`total panel expected one close button, found ${totalClose.length}`)
+totalClose[0].props.onClick()
+row = readPills()
+if (fullTextOf(row.tree).includes('任务总花费明细')) throw new Error('total panel did not close via its close button')
+if (row.total.props['aria-expanded'] !== false) throw new Error('total pill still highlighted after closing')
+console.log('task total panel opens and closes from its close button')
+
+// Open the per-turn panel: it must be the only highlighted pill.
+row.cost.props.onClick()
+row = readPills()
+const turnText = fullTextOf(row.tree).replace(/\s+/g, ' ').trim()
+if (row.cost.props['aria-expanded'] !== true) throw new Error('cost pill not marked expanded after opening')
+if (row.total.props['aria-expanded'] !== false) throw new Error('total pill highlighted while cost panel is open')
+if (!turnText.includes('本轮花费明细')) throw new Error(`cost detail title missing: ${turnText}`)
+if (turnText.includes('任务总花费明细')) throw new Error('both panels rendered at once')
+
+// Opening the other pill switches the panel and moves the highlight.
+row.total.props.onClick()
+row = readPills()
+const switchedText = fullTextOf(row.tree)
+if (row.total.props['aria-expanded'] !== true) throw new Error('total pill highlight did not move')
+if (row.cost.props['aria-expanded'] !== false) throw new Error('cost pill stayed highlighted after switching')
+if (!switchedText.includes('任务总花费明细')) throw new Error('total panel did not render after switching')
+if (switchedText.includes('本轮花费明细')) throw new Error('cost panel stayed open after switching')
+const switchClose = allNodes(
+  row.tree,
+  (node) => node?.type === 'button' && String(node.props?.className ?? '').includes('dsu-close'),
+)
+switchClose[0].props.onClick()
+console.log('pill highlight, panel switching and close button all wired')
+
 server.close()
 console.log('\nrender test OK')

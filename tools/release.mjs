@@ -78,7 +78,7 @@ copyFileSync(tarballPath, join(release, tarballName));
 
 const notes = `# dsh-deepseek-usage ${pkg.version} — 发布包
 
-在 DeepSeek Harness 侧边栏显示 DeepSeek 账户余额，并在**每一轮对话底部**显示该轮花费。
+在 DeepSeek Harness 侧边栏显示 DeepSeek 账户余额，并在**每一轮对话底部**显示该轮花费与任务总花费（两个胶囊均可点开明细，当前展开的胶囊会高亮，明细框带「关闭」按钮）。
 
 本文件夹里的 \`${tarballName}\` 就是完整插件。
 
@@ -132,7 +132,7 @@ npx @deepseek-ai/dsh plugin --profile desktop remove dsh-deepseek-usage
 
 ## 四、验证安装成功
 
-重启后侧边栏底部应出现余额条目，点开可见余额明细；任意一轮对话结束后，该轮底部会出现「本轮花费」。
+重启后侧边栏底部应出现余额条目，点开可见余额明细；任意一轮对话结束后，该轮底部会出现「本轮花费」和「任务总花费」两个胶囊，点哪个就展开哪个的明细，展开的胶囊高亮，明细框右上角有关闭按钮。
 
 ---
 

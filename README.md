@@ -3,7 +3,7 @@
 一个 DeepSeek Harness (dsh) 插件，做两件事：
 
 1. **侧边栏余额**：在左下角「设置」旁边实时显示 DeepSeek 账户余额（默认每 60 秒刷新；点击可展开充值余额 / 赠送余额并手动刷新；侧栏收窄成图标栏时显示为彩色状态点）。
-2. **每轮对话花费**：在每一轮对话底部的信息栏里额外显示**这一轮花了多少钱**，点击可展开三列明细（项目 / tokens / 单价）；同一行还在「本轮花费」后面显示**任务总花费**（本会话所有已计价轮次之和）。
+2. **每轮对话花费**：在每一轮对话底部的信息栏里额外显示**这一轮花了多少钱**；同一行紧跟一个**任务总花费**胶囊（本会话所有已计价轮次之和）。两个胶囊都可点击展开各自的三列明细（项目 / tokens / 单价），当前展开的那个胶囊会高亮，明细框右上角有「关闭」按钮（Esc 也能关）。
 
 > 只适用于**官方 DeepSeek（`deepseek-official`）** 且在**带 Web 界面的 profile**（`desktop` 或 `web`）里使用。用其他 provider 时余额读不到、也不该按 DeepSeek 价目计价。
 
@@ -64,7 +64,7 @@ allowBuilds:
 
 ```sh
 # 下载后在下载目录执行
-npx @deepseek-ai/dsh plugin --profile desktop add ./blackthunder2191026-dsh-deepseek-usage-1.2.1.tgz
+npx @deepseek-ai/dsh plugin --profile desktop add ./blackthunder2191026-dsh-deepseek-usage-1.2.2.tgz
 ```
 
 ### ⚠️ 从旧版本（不带 scope 的 `dsh-deepseek-usage`）升级
@@ -231,7 +231,9 @@ curl "http://127.0.0.1:<port>/deepseek-usage/summary?debug=1"
 
 任务总花费是宿主为该会话返回的所有已计价轮次 `amount` 之和（含当前这一轮），直接在浏览器侧从同一份 `turns` 数据聚合，不需要新增接口；未计价或金额非法的轮次按 0 计，不会把 NaN 带进总和。
 
-点开后是三列表格（表头写明每一列是什么）：
+两个胶囊共用同一套交互：点哪个就展开哪个的明细框（同一行同时只开一个），被展开的胶囊用高亮边框标出；明细框标题栏左侧写「本轮花费明细 · 金额」或「任务总花费明细 · 金额」，右侧有「关闭」按钮，按 `Esc` 也能关闭。
+
+「本轮花费」点开后是这一轮的三列表格（表头写明每一列是什么）：
 
 ```
 项目         tokens        单价
@@ -245,10 +247,27 @@ curl "http://127.0.0.1:<port>/deepseek-usage/summary?debug=1"
 搜索请求      3 次          ¥5 / 千次        （窗口内；窗口外显示「按 token 计费」）
 ```
 
+「任务总花费」点开后是整场会话的汇总三列表格：
+
+```
+项目         tokens        单价
+未命中输入    197,882       多档（各轮单价不同时）
+缓存命中输入  1,251,840     ¥0.04 / 百万（各轮相同时）
+缓存写入      0             多档
+输出          21,002        多档
+其中思考      4,096
+模型          deepseek-flash、deepseek-v4-pro   高峰+低谷
+步数          8
+已计价轮次    2 轮
+搜索请求      5 次          ¥5 / 千次 / 按 token 计费
+```
+
+- 汇总面板聚合所有已计价轮次的 token 桶、金额、步数、搜索次数、模型和时段：各轮单价完全一致时显示具体单价，不一致时显示「多档」；时段全部相同显示「高峰价」/「低谷价」，混合时显示「高峰+低谷」；模型去重后用「、」连接；
+- 搜索行同样只在任一轮回传 `entry.search` 时出现，计费口径与单轮一致（窗口内按千次计费，窗口外显示「按 token 计费」）；
 - 单价直接取自官方中文页，**没有经过任何换算**。token 行是 `元 / 百万 tokens`，搜索行在窗口内是 `元 / 千次请求`，窗口外是「按 token 计费」，单位写在每个单元格里，所以表头只写「单价」；
 - 搜索行只有宿主回传了 `entry.search` 才渲染，旧版宿主配新版浏览器半也不会出错；宿主同时回传 `billable`（窗口内计费请求数），旧版宿主没有该字段时仍按原样显示单价；
 - token 数按千分位显示；`其中思考` 是输出中属于思考模式的那部分；
-- 想改成双币并列或其他排版，只需调整 `TurnBreakdown` 的渲染，`entry.rates`（`{ hit, miss, output }`）、`entry.tokens` 与 `entry.search`（`{ requests, billable, amount, perThousand }`）都由 host 提供。
+- 想改成双币并列或其他排版，只需调整 `TurnBreakdown` / `TotalBreakdown` 的渲染，`entry.rates`（`{ hit, miss, output }`）、`entry.tokens` 与 `entry.search`（`{ requests, billable, amount, perThousand }`）都由 host 提供。
 
 ## 一个已修掉的坑：owner currency 的真实形状
 
