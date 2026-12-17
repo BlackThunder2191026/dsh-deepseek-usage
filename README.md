@@ -91,7 +91,7 @@ allowBuilds:
 从 [Releases](https://github.com/BlackThunder2191026/dsh-deepseek-usage/releases) 下载 `blackthunder2191026-dsh-deepseek-usage-<版本>.tgz`，在下载目录执行：
 
 ```sh
-npx @deepseek-ai/dsh plugin --profile desktop add ./blackthunder2191026-dsh-deepseek-usage-1.2.2.tgz
+npx @deepseek-ai/dsh plugin --profile desktop add ./blackthunder2191026-dsh-deepseek-usage-<版本>.tgz
 ```
 
 > 使用 tarball 安装后请保留该 `.tgz` 文件，profile 的 `package.json` 会以 `file:` 方式引用它。
@@ -111,10 +111,18 @@ npx @deepseek-ai/dsh plugin --profile desktop add @blackthunder2191026/dsh-deeps
 
 ## 验证安装
 
-安装并重启 DSH 后，可访问插件提供的同源接口验证宿主侧是否正常：
+安装并重启 DSH 后，打开 DSH 的 Web 界面，侧边栏底部应出现余额条目，任意一轮对话结束后该轮底部应出现「本轮花费」和「任务总花费」。
+
+宿主侧路由 `/deepseek-usage/summary` 会先经过 DSH Connection 的 Host/Origin 与浏览器会话校验（较旧宿主用 `connection.requestRejection`，较新宿主用 `connection.admit`）。因此未登录的普通 `curl` 会得到 401，这是预期行为，也说明路由不再对任意本地请求开放：
 
 ```sh
-curl "http://127.0.0.1:<端口>/deepseek-usage/summary?debug=1"
+curl -i "http://127.0.0.1:<端口>/deepseek-usage/summary?debug=1"
+```
+
+需要查看返回体时，请在已登录 DSH 界面的浏览器控制台执行同源查询：
+
+```js
+fetch('/deepseek-usage/summary?debug=1').then((r) => r.json())
 ```
 
 正常情况下返回 `{"ok":true,...,"balance":{...}}`；带 `debug=1` 时还会返回折叠诊断信息，包括是否找到会话、读取的事件数与计算出的轮次数。`debug.diagnostics.reason` 为 `ok` 表示链路正常。
@@ -185,6 +193,7 @@ curl "http://127.0.0.1:<端口>/deepseek-usage/summary?debug=1"
 
 - 只有已经结束的轮次才会计价；进行中的轮次显示「花费统计中…」，结束后自动出现金额。
 - API Key 仅在宿主侧通过 `ctx.credentials` 读取，不会下发到浏览器；浏览器只请求同源的 `/deepseek-usage/summary`。
+- `/deepseek-usage/summary` 在读取余额或会话数据前先调用 `ctx.connection.requestRejection(req)`（宿主没有该方法时退回 `admit(req)`），执行 DSH 宿主的 Host/Origin 与浏览器认证校验；未通过返回 401/403，缺少准入服务时以 503 失败关闭，不会返回任何余额或轮次数据。
 
 ## 常见问题
 
