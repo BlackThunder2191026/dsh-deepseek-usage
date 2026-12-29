@@ -378,6 +378,8 @@ if (totalHeaderCells.length !== 3) throw new Error(`total panel expected three h
 for (const expectedText of [
   '任务总花费明细',
   '¥0.7345',
+  '任务调度模型花费',
+  '自动审查花费',
   '197,882',
   '1,251,840',
   '21,002',
@@ -462,12 +464,15 @@ console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(
       model: 'deepseek-flash',
       rate: 'peak',
       steps: 1,
+      schedulerAmount: 0.6111,
       autoReview,
       symbol: '¥',
     }),
   )
   for (const expectedText of [
-    '自动审查 · 20 次',
+    '任务调度模型花费',
+    '¥0.6111',
+    '自动审查花费 · 20 次',
     '¥0.2080',
     '82,929',
     '5,358,080',
@@ -488,8 +493,30 @@ console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(
       symbol: '¥',
     }),
   )
-  if (withoutAuto.includes('自动审查')) throw new Error('auto-review group rendered without any payload')
-  console.log(`rendered turn auto-review: ${withAuto.includes('自动审查 · 20 次')}`)
+  if (!withoutAuto.includes('自动审查花费 · 0 次')) throw new Error(`auto-review heading missing without payload: ${withoutAuto}`)
+  if (!withoutAuto.includes('—')) throw new Error(`unknown auto-review cost must render a dash: ${withoutAuto}`)
+  const zeroAuto = textOf(
+    TurnBreakdown({
+      tokens: { uncachedInput: 1, cacheHit: 0, cacheWrite: 0, output: 1, reasoning: 0 },
+      rates: { hit: 0.04, miss: 2, output: 8 },
+      model: 'deepseek-flash',
+      rate: 'peak',
+      steps: 1,
+      schedulerAmount: 0.6111,
+      autoReview: {
+        requests: 0,
+        priced: 0,
+        unpriced: 0,
+        amount: 0,
+        tokens: { uncachedInput: 0, cacheHit: 0, cacheWrite: 0, output: 0, reasoning: 0 },
+      },
+      symbol: '¥',
+    }),
+  )
+  for (const expectedText of ['任务调度模型花费', '¥0.6111', '自动审查花费 · 0 次', '¥0.0000']) {
+    if (!zeroAuto.includes(expectedText)) throw new Error(`zero-review Turn missing ${expectedText}: ${zeroAuto}`)
+  }
+  console.log('rendered turn costs: scheduler and auto-review separate; zero/unknown auto handled')
 }
 
 // Task total aggregates auto-review across Turns, including partially unpriced
@@ -513,14 +540,17 @@ console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(
   const autoTotal = textOf(
     TotalBreakdown({
       turns: {
-        7: { ...firstTurn, amount: 0.817993, autoReview: pricedAuto },
+        7: { ...firstTurn, schedulerAmount: 0.6111, amount: 0.819093, autoReview: pricedAuto },
         8: { ...secondTurn, autoReview: unpricedAuto },
       },
       symbol: '¥',
     }),
   )
   for (const expectedText of [
-    '自动审查 · 22 次',
+    '任务总花费明细 · ¥0.9425',
+    '任务调度模型花费',
+    '¥0.7345',
+    '自动审查花费 · 22 次',
     '¥0.2080 + 2 次未计价',
     '83,029',
     '5,358,080',
@@ -539,9 +569,10 @@ console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(
       symbol: '¥',
     }),
   )
-  if (!allUnpriced.includes('自动审查 · 2 次')) throw new Error(`unpriced auto-review lost count: ${allUnpriced}`)
+  if (!allUnpriced.includes('自动审查花费 · 2 次')) throw new Error(`unpriced auto-review lost count: ${allUnpriced}`)
   if (!allUnpriced.includes('2 次未计价')) throw new Error(`unpriced auto-review lost its unpriced label: ${allUnpriced}`)
   if (allUnpriced.includes('¥0.0000')) throw new Error(`unpriced auto-review invented a zero price: ${allUnpriced}`)
+  if (!allUnpriced.includes('任务调度模型花费')) throw new Error(`total scheduler group missing: ${allUnpriced}`)
   if (/NaN|undefined/.test(allUnpriced)) throw new Error(`unpriced auto-review leaked malformed value: ${allUnpriced}`)
   console.log('task total auto-review aggregation OK')
 }

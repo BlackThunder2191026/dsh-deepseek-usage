@@ -134,6 +134,8 @@ for (const key of keys) {
   if (!Number.isFinite(entry.tokenAmount)) throw new Error(`turn ${key} is missing tokenAmount`)
   if (!Number.isFinite(entry.search?.amount)) throw new Error(`turn ${key} is missing search.amount`)
   const sum = entry.tokenAmount + entry.search.amount
+  if (!Number.isFinite(entry.schedulerAmount)) throw new Error(`turn ${key} is missing schedulerAmount`)
+  if (Math.abs(sum - entry.schedulerAmount) > 1e-6) throw new Error(`turn ${key} schedulerAmount ${entry.schedulerAmount} != ${entry.tokenAmount} + ${entry.search.amount}`)
   if (Math.abs(sum - entry.amount) > 1e-6) throw new Error(`turn ${key} amount ${entry.amount} != ${entry.tokenAmount} + ${entry.search.amount}`)
 }
 
@@ -192,8 +194,12 @@ void shown
     if (priced.search.requests !== c.times.length) throw new Error(`${c.label}: requests ${priced.search.requests} != ${c.times.length}`)
     if (priced.search.billable !== c.billable) throw new Error(`${c.label}: billable ${priced.search.billable} != ${c.billable}`)
     if (Math.abs(priced.search.amount - c.amount) > 1e-9) throw new Error(`${c.label}: search amount ${priced.search.amount} != ${c.amount}`)
-    if (Math.abs(priced.amount - (priced.tokenAmount + c.amount)) > 1e-6) {
+    const expected = priced.tokenAmount + c.amount
+    if (!Number.isFinite(priced.amount) || Math.abs(priced.amount - expected) > 1e-6) {
       throw new Error(`${c.label}: total ${priced.amount} != tokenAmount ${priced.tokenAmount} + ${c.amount}`)
+    }
+    if (!Number.isFinite(priced.schedulerAmount) || Math.abs(priced.schedulerAmount - expected) > 1e-6) {
+      throw new Error(`${c.label}: schedulerAmount ${priced.schedulerAmount} != tokenAmount ${priced.tokenAmount} + ${c.amount}`)
     }
     console.log(`window ${c.label}: requests=${priced.search.requests} billable=${priced.search.billable} search=${priced.search.amount}`)
   }

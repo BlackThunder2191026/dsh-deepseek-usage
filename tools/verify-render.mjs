@@ -24,12 +24,14 @@ const bundle = readFileSync(join(here, '..', 'lib', 'client.js'), 'utf8')
  * Main conversation priced from the official CNY table for a Flash Turn at
  * peak: 196882/1e6*2 + 1251840/1e6*0.04 + 20902/1e6*8 = 0.6111 CNY. The Turn
  * also carries one auto-review group whose own auxiliary calls cost 0.05 CNY,
- * so the host publishes the merged amount 0.6611.
+ * so the host publishes schedulerAmount 0.6111, autoReview.amount 0.05, and
+ * the merged capsule amount 0.6611.
  */
 const STUB_TURN = {
   turn: 7,
   model: 'deepseek-flash',
   amount: 0.6611,
+  schedulerAmount: 0.6111,
   rate: 'peak',
   steps: 7,
   tokens: {
@@ -74,8 +76,12 @@ const server = createServer((_request, response) => {
       },
       sessionId: 'session-stub',
       // Two priced Turns so the task total has something to sum:
-      // 0.6611 + 0.1734 = 0.8345 (each Turn includes its 0.05 auto-review).
-      turns: { 7: STUB_TURN, 8: { ...STUB_TURN, turn: 8, amount: 0.1734 } },
+      // scheduler 0.6111 + 0.1234 = 0.7345, auto-review 0.05 + 0.05 = 0.10,
+      // and each capsule amount is the sum of the two costs.
+      turns: {
+        7: STUB_TURN,
+        8: { ...STUB_TURN, turn: 8, schedulerAmount: 0.1234, amount: 0.1734 },
+      },
       serverTime: Date.now(),
     }),
   )
@@ -379,6 +385,9 @@ console.log(`task total panel: ${totalText}`)
 for (const piece of [
   '任务总花费明细',
   '¥0.8345',
+  '任务调度模型花费',
+  '¥0.7345',
+  '自动审查花费',
   '项目',
   'tokens',
   '单价',
@@ -391,7 +400,7 @@ for (const piece of [
   '高峰价',
   '已计价轮次',
   '2 轮',
-  '自动审查 · 40 次',
+  '自动审查花费 · 40 次',
   '¥0.1000',
   '800,000',
   '200,000',
@@ -418,7 +427,7 @@ if (row.cost.props['aria-expanded'] !== true) throw new Error('cost pill not mar
 if (row.total.props['aria-expanded'] !== false) throw new Error('total pill highlighted while cost panel is open')
 if (!turnText.includes('本轮花费明细')) throw new Error(`cost detail title missing: ${turnText}`)
 if (turnText.includes('任务总花费明细')) throw new Error('both panels rendered at once')
-for (const piece of ['自动审查 · 20 次', '¥0.0500', '400,000', '100,000', '5,000', '¥1 / 百万', '¥0.02 / 百万', '¥4 / 百万']) {
+for (const piece of ['任务调度模型花费', '¥0.6111', '自动审查花费 · 20 次', '¥0.0500', '400,000', '100,000', '5,000', '¥1 / 百万', '¥0.02 / 百万', '¥4 / 百万']) {
   if (!turnText.includes(piece)) throw new Error(`turn panel missing auto-review ${piece}: ${turnText}`)
 }
 

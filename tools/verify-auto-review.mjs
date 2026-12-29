@@ -32,6 +32,15 @@ const MAIN_EVENTS = [
     data: { turn: 1, usage: { inputTokens: 1_000_000, outputTokens: 1_000_000, cacheReadTokens: 0, cacheWriteTokens: 0 } },
   },
   { type: 'turn/end', time: PEAK_AT, data: { turn: 1 } },
+  { type: 'turn/start', time: OFF_PEAK_AT, data: { turn: 2 } },
+  { type: 'request/header', time: OFF_PEAK_AT, data: { header: { config: { model: 'deepseek-flash' } } } },
+  { type: 'step/start', time: OFF_PEAK_AT, data: { turn: 2, step: 1 } },
+  {
+    type: 'assistant/message',
+    time: OFF_PEAK_AT,
+    data: { turn: 2, usage: { inputTokens: 0, outputTokens: 1_000_000, cacheReadTokens: 0, cacheWriteTokens: 0 } },
+  },
+  { type: 'turn/end', time: OFF_PEAK_AT, data: { turn: 2 } },
 ]
 
 function makeContext(sessionId, events) {
@@ -230,6 +239,7 @@ try {
   const turn = summary.turns['1']
   assert.ok(turn, 'main Turn must still be priced')
   assert.equal(turn.tokenAmount, 10, 'main Turn: miss 1M*2 + output 1M*8 = 10 CNY')
+  assert.equal(turn.schedulerAmount, 10, 'task-scheduling model subtotal excludes auto-review')
   assert.equal(turn.autoReview.requests, 3)
   assert.equal(turn.autoReview.priced, 2)
   assert.equal(turn.autoReview.unpriced, 1)
@@ -239,12 +249,22 @@ try {
   assert.equal(turn.autoReview.tokens.total, 1_950_000)
   assert.equal(turn.autoReview.tokens.reasoning, 0)
   assert.equal(turn.amount, 12.642, 'Turn amount must include main tokens plus auto-review cost')
+  assert.equal(turn.amount, turn.schedulerAmount + turn.autoReview.amount, 'capsule amount must equal scheduler + auto-review')
+
+  const plainTurn = summary.turns['2']
+  assert.ok(plainTurn, 'second Turn without review requests must still be priced')
+  assert.equal(plainTurn.schedulerAmount, 4, 'off-peak output 1M*4 = 4 CNY')
+  assert.equal(plainTurn.autoReview.requests, 0, 'no review calls must publish an explicit zero auto-review record')
+  assert.equal(plainTurn.autoReview.amount, 0)
+  assert.equal(plainTurn.autoReview.tokens.total, 0)
+  assert.equal(plainTurn.amount, 4, 'a Turn without reviews keeps amount equal to its scheduler subtotal')
 
   console.log('auto-review observer     : stream passed through untouched')
   console.log('DeepSeek pricing         : OK (2.64 peak + 0.002 off-peak = 2.642 CNY)')
   console.log('non-DeepSeek model       : OK (tokens counted, marked 未计价)')
   console.log('persistence + reload     : OK (state/dsh-deepseek-usage/auto-review.json)')
   console.log('Turn amount merge        : OK (10 + 2.642 = 12.642 CNY)')
+  console.log('cost split               : OK (schedulerAmount + autoReview.amount = amount; zero-review Turn is explicit)')
   console.log('auto-review accounting OK')
 } finally {
   globalThis.fetch = realFetch
