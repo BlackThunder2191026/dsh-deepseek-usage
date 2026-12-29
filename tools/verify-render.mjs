@@ -385,7 +385,7 @@ console.log(`task total panel: ${totalText}`)
 for (const piece of [
   '任务总花费明细',
   '¥0.8345',
-  '任务调度模型花费',
+  '任务调度花费',
   '¥0.7345',
   '自动审查花费',
   '项目',
@@ -427,7 +427,7 @@ if (row.cost.props['aria-expanded'] !== true) throw new Error('cost pill not mar
 if (row.total.props['aria-expanded'] !== false) throw new Error('total pill highlighted while cost panel is open')
 if (!turnText.includes('本轮花费明细')) throw new Error(`cost detail title missing: ${turnText}`)
 if (turnText.includes('任务总花费明细')) throw new Error('both panels rendered at once')
-for (const piece of ['任务调度模型花费', '¥0.6111', '自动审查花费 · 20 次', '¥0.0500', '400,000', '100,000', '5,000', '¥1 / 百万', '¥0.02 / 百万', '¥4 / 百万']) {
+for (const piece of ['任务调度花费', '¥0.6111', '自动审查花费 · 20 次', '¥0.0500', '400,000', '100,000', '5,000', '¥1 / 百万', '¥0.02 / 百万', '¥4 / 百万']) {
   if (!turnText.includes(piece)) throw new Error(`turn panel missing auto-review ${piece}: ${turnText}`)
 }
 

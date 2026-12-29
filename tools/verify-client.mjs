@@ -380,7 +380,7 @@ if (totalHeaderCells.length !== 3) throw new Error(`total panel expected three h
 for (const expectedText of [
   '任务总花费明细',
   '¥0.7345',
-  '任务调度模型花费',
+  '任务调度花费',
   '自动审查花费',
   '197,882',
   '1,251,840',
@@ -472,7 +472,7 @@ console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(
     }),
   )
   for (const expectedText of [
-    '任务调度模型花费',
+    '任务调度花费',
     '¥0.6111',
     '自动审查花费 · 20 次',
     '¥0.2080',
@@ -515,7 +515,7 @@ console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(
       symbol: '¥',
     }),
   )
-  for (const expectedText of ['任务调度模型花费', '¥0.6111', '自动审查花费 · 0 次', '¥0.0000']) {
+  for (const expectedText of ['任务调度花费', '¥0.6111', '自动审查花费 · 0 次', '¥0.0000']) {
     if (!zeroAuto.includes(expectedText)) throw new Error(`zero-review Turn missing ${expectedText}: ${zeroAuto}`)
   }
   console.log('rendered turn costs: scheduler and auto-review separate; zero/unknown auto handled')
@@ -550,7 +550,7 @@ console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(
   )
   for (const expectedText of [
     '任务总花费明细 · ¥0.9425',
-    '任务调度模型花费',
+    '任务调度花费',
     '¥0.7345',
     '自动审查花费 · 22 次',
     '¥0.2080 + 2 次未计价',
@@ -574,7 +574,7 @@ console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(
   if (!allUnpriced.includes('自动审查花费 · 2 次')) throw new Error(`unpriced auto-review lost count: ${allUnpriced}`)
   if (!allUnpriced.includes('2 次未计价')) throw new Error(`unpriced auto-review lost its unpriced label: ${allUnpriced}`)
   if (allUnpriced.includes('¥0.0000')) throw new Error(`unpriced auto-review invented a zero price: ${allUnpriced}`)
-  if (!allUnpriced.includes('任务调度模型花费')) throw new Error(`total scheduler group missing: ${allUnpriced}`)
+  if (!allUnpriced.includes('任务调度花费')) throw new Error(`total scheduler group missing: ${allUnpriced}`)
   if (/NaN|undefined/.test(allUnpriced)) throw new Error(`unpriced auto-review leaked malformed value: ${allUnpriced}`)
   console.log('task total auto-review aggregation OK')
 }
