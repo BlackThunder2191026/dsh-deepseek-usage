@@ -78,7 +78,7 @@ copyFileSync(tarballPath, join(release, tarballName));
 
 const notes = `# dsh-deepseek-usage ${pkg.version} — 发布包
 
-在 DeepSeek Harness 侧边栏显示 DeepSeek 账户余额，并在**每一轮对话底部**显示该轮花费与任务总花费（两个胶囊均可点开明细，当前展开的胶囊会高亮，明细框带「关闭」按钮）。
+在 DeepSeek Harness 侧边栏显示 DeepSeek 账户余额，并在**每一轮对话底部**显示该轮花费与任务总花费（两个胶囊均可点开明细，当前展开的胶囊会高亮，明细框带「关闭」按钮）。适配 DSH 0.4，并以独立分组展示自动授权审查消耗的 tokens 与费用。
 
 本文件夹里的 \`${tarballName}\` 就是完整插件。
 
@@ -122,9 +122,9 @@ npx @deepseek-ai/dsh plugin --profile desktop remove dsh-deepseek-usage
 
 | 要求 | 说明 |
 |---|---|
-| DSH 版本 | ${pkg.engines?.dsh ?? '^0.2.2-rc.1'}（0.2.2-rc.1 及以上、0.3.0 以下） |
+| DSH 版本 | ${pkg.engines?.dsh ?? '^0.4.0-rc.1'}（0.4.0-rc.1 及以上、0.5.0 以下） |
 | 带 Web 界面的 profile | 官方桌面版，或 \`dsh web\` |
-| 提供商 | 只支持 \`deepseek-official\`，且已配好 API Key |
+| 提供商 | 主对话与余额只支持 \`deepseek-official\`，且已配好 API Key；自动审查使用本地模型时只统计 tokens、不计价 |
 | Node.js | ${pkg.engines?.node ?? '>=22.19'} |
 
 插件零运行时依赖、无构建步骤，源码即产物；API Key 只在 Host 侧读取，不会下发到浏览器。
@@ -133,7 +133,7 @@ npx @deepseek-ai/dsh plugin --profile desktop remove dsh-deepseek-usage
 
 ## 四、验证安装成功
 
-重启后侧边栏底部应出现余额条目，点开可见余额明细；任意一轮对话结束后，该轮底部会出现「本轮花费」和「任务总花费」两个胶囊，点哪个就展开哪个的明细，展开的胶囊高亮，明细框右上角有关闭按钮。
+重启后侧边栏底部应出现余额条目，点开可见余额明细；任意一轮对话结束后，该轮底部会出现「本轮花费」和「任务总花费」两个胶囊，点哪个就展开哪个的明细，展开的胶囊高亮，明细框右上角有关闭按钮。若该轮执行过自动授权审查，明细底部会出现「自动审查 · N 次」分组，列出审查费用与 tokens；任务总花费面板会汇总整场会话的自动审查 tokens 与费用。未认证的本地 HTTP 请求应返回 401。
 
 ---
 
@@ -157,6 +157,7 @@ npx @deepseek-ai/dsh plugin --profile desktop remove dsh-deepseek-usage
 - 插件按会话日志里可见的 DeepSeek 搜索请求计数并按其事件时间判断是否在窗口内；窗口后的搜索行显示「按 token 计费」；抓取与独立 API 调用不在日志中，未计入
 - 中国法定节假日无法自动识别，那几天会按高峰计算（偏高）
 - 只对**已结束**的轮次计价
+- **自动审查**：插件监听 \`llm/stream\` 中 \`purpose: 'auto-review'\` 的请求，按审查模型与当时时段以同一张价目表计价，并单独列出未命中输入 / 缓存命中输入 / 缓存写入 / 输出 / 其中思考 tokens；非 DeepSeek 且未配置价格的审查模型只统计 tokens 并标注「未计价」。审查用量保存在 \`~/.dsh/state/dsh-deepseek-usage/auto-review.json\`，重启后保留；安装前的历史审查与删除该文件后的记录无法补回
 
 ---
 

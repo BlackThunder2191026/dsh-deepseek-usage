@@ -442,4 +442,108 @@ console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(
   console.log('malformed Turns are ignored safely')
 }
 
+// Auto-review is rendered as its own group below the main Turn rows, priced on
+// the same CNY table but with its own tokens; it never merges into the main
+// conversation token buckets.
+{
+  const autoReview = {
+    requests: 20,
+    priced: 20,
+    unpriced: 0,
+    amount: 0.207993,
+    rate: 'offPeak',
+    rates: { hit: 0.02, miss: 1, output: 4 },
+    tokens: { uncachedInput: 82929, cacheHit: 5358080, cacheWrite: 0, output: 4475, reasoning: 0 },
+  }
+  const withAuto = textOf(
+    TurnBreakdown({
+      tokens: { uncachedInput: 1, cacheHit: 0, cacheWrite: 0, output: 1, reasoning: 0 },
+      rates: { hit: 0.04, miss: 2, output: 8 },
+      model: 'deepseek-flash',
+      rate: 'peak',
+      steps: 1,
+      autoReview,
+      symbol: '¥',
+    }),
+  )
+  for (const expectedText of [
+    '自动审查 · 20 次',
+    '¥0.2080',
+    '82,929',
+    '5,358,080',
+    '4,475',
+    '¥1 / 百万',
+    '¥0.02 / 百万',
+    '¥4 / 百万',
+  ]) {
+    if (!withAuto.includes(expectedText)) throw new Error(`turn auto-review missing ${expectedText}: ${withAuto}`)
+  }
+  const withoutAuto = textOf(
+    TurnBreakdown({
+      tokens: { uncachedInput: 1, cacheHit: 0, cacheWrite: 0, output: 1, reasoning: 0 },
+      rates: { hit: 0.04, miss: 2, output: 8 },
+      model: 'deepseek-flash',
+      rate: 'peak',
+      steps: 1,
+      symbol: '¥',
+    }),
+  )
+  if (withoutAuto.includes('自动审查')) throw new Error('auto-review group rendered without any payload')
+  console.log(`rendered turn auto-review: ${withAuto.includes('自动审查 · 20 次')}`)
+}
+
+// Task total aggregates auto-review across Turns, including partially unpriced
+// sessions and mixed-rate DeepSeek calls.
+{
+  const pricedAuto = {
+    requests: 20,
+    priced: 20,
+    unpriced: 0,
+    amount: 0.207993,
+    rates: { hit: 0.02, miss: 1, output: 4 },
+    tokens: { uncachedInput: 82929, cacheHit: 5358080, cacheWrite: 0, output: 4475, reasoning: 0 },
+  }
+  const unpricedAuto = {
+    requests: 2,
+    priced: 0,
+    unpriced: 2,
+    amount: 0,
+    tokens: { uncachedInput: 100, cacheHit: 0, cacheWrite: 0, output: 50, reasoning: 0 },
+  }
+  const autoTotal = textOf(
+    TotalBreakdown({
+      turns: {
+        7: { ...firstTurn, amount: 0.817993, autoReview: pricedAuto },
+        8: { ...secondTurn, autoReview: unpricedAuto },
+      },
+      symbol: '¥',
+    }),
+  )
+  for (const expectedText of [
+    '自动审查 · 22 次',
+    '¥0.2080 + 2 次未计价',
+    '83,029',
+    '5,358,080',
+    '4,525',
+    '¥1 / 百万',
+    '¥0.02 / 百万',
+    '¥4 / 百万',
+  ]) {
+    if (!autoTotal.includes(expectedText)) throw new Error(`total auto-review missing ${expectedText}: ${autoTotal}`)
+  }
+  if (/NaN|undefined/.test(autoTotal)) throw new Error(`total auto-review leaked malformed value: ${autoTotal}`)
+
+  const allUnpriced = textOf(
+    TotalBreakdown({
+      turns: { 9: { ...secondTurn, autoReview: { ...unpricedAuto, rates: undefined, rate: undefined } } },
+      symbol: '¥',
+    }),
+  )
+  if (!allUnpriced.includes('自动审查 · 2 次')) throw new Error(`unpriced auto-review lost count: ${allUnpriced}`)
+  if (!allUnpriced.includes('2 次未计价')) throw new Error(`unpriced auto-review lost its unpriced label: ${allUnpriced}`)
+  if (allUnpriced.includes('¥0.0000')) throw new Error(`unpriced auto-review invented a zero price: ${allUnpriced}`)
+  if (/NaN|undefined/.test(allUnpriced)) throw new Error(`unpriced auto-review leaked malformed value: ${allUnpriced}`)
+  console.log('task total auto-review aggregation OK')
+}
+
 console.log('\nclient bundle OK')

@@ -1,22 +1,16 @@
 #!/usr/bin/env node
 /**
- * Host-side route admission checks.
+ * Host-side route admission checks for the DSH 0.4 contract.
  *
- * The browser half reads `/deepseek-usage/summary` through the DSH Web server.
- * Before this check existed the route answered anyone who could reach the
- * loopback port, so the plugin market's directory disclosure rightly warned
- * that it did not participate in the host's route admission. This script
- * drives the registered handler with fake requests and proves that:
+ * DSH 0.4 WebServer owns route admission: a route with `auth: 'required'` is
+ * checked for Host, Origin and browser authentication before its handler is
+ * called, and the selected Peer is passed as the handler's third argument. The
+ * plugin therefore declares `auth: 'required'` and fails closed when the handler
+ * is reached without a Peer, instead of calling Connection.admit a second time
+ * from inside a WebServer handler.
  *
- *   1. `connection` is declared as an injected service;
- *   2. an unauthorized request (401), a forbidden origin (403), a throwing
- *      admission call, and a host without a Connection service (503) all fail
- *      closed and trigger no balance fetch;
- *   3. an admitted request still returns the normal summary payload;
- *   4. the `admit(req)` shape used by newer hosts is honored as well.
- *
- * No real network request is made: global fetch is replaced with a counter
- * that returns a fixed balance body.
+ * No real network request is made: global fetch is replaced with a counter that
+ * returns a fixed balance body.
  */
 
 import assert from 'node:assert/strict'
@@ -24,8 +18,7 @@ import { apply, inject, name } from '../lib/index.js'
 
 console.log(`host name: ${name}`)
 assert.ok(Array.isArray(inject), 'inject must be an array')
-assert.ok(inject.includes('webServer'), 'inject must include webServer')
-assert.ok(inject.includes('connection'), 'inject must include connection for route admission')
+assert.deepEqual(inject, ['webServer'], 'DSH 0.4 WebServer owns route admission; connection is not injected')
 console.log(`inject: ${JSON.stringify(inject)}`)
 
 const KEY_ENV = 'DEEPSEEK_API_KEY'
@@ -53,7 +46,7 @@ globalThis.fetch = async (url, options) => {
   }
 }
 
-function mount(connection) {
+function mount() {
   const routes = []
   const ctx = {
     effect(fn) {
@@ -72,14 +65,13 @@ function mount(connection) {
       },
     },
   }
-  if (connection !== undefined) ctx.connection = connection
   apply(ctx, {})
   assert.equal(routes.length, 1, 'expected exactly one registered route')
   return routes[0]
 }
 
-async function call(route, url, extra = {}) {
-  const req = { url, headers: {}, ...extra.req }
+async function call(route, url, peer) {
+  const req = { url, headers: {} }
   const res = {
     statusCode: 200,
     headersSent: false,
@@ -95,47 +87,29 @@ async function call(route, url, extra = {}) {
       this.body = typeof body === 'string' ? body : String(body ?? '')
     },
   }
-  await route.handler(req, res)
+  if (peer !== undefined) await route.handler(req, res, peer)
+  else await route.handler(req, res)
   assert.equal(res.ended, true, 'handler must finish the response')
   return { status: res.statusCode, headers: res.headers, body: JSON.parse(res.body) }
 }
 
-// --- connection.requestRejection (0.2.x hosts) ------------------------------
-let seenRequests = 0
-let rejection = 401
-const requestRoute = mount({
-  requestRejection(req) {
-    seenRequests += 1
-    assert.equal(req.url.startsWith('/deepseek-usage/'), true)
-    return rejection
-  },
-})
-assert.equal(requestRoute.kind, 'prefix')
-assert.equal(requestRoute.path, '/deepseek-usage')
+const route = mount()
+assert.equal(route.kind, 'prefix')
+assert.equal(route.path, '/deepseek-usage')
+assert.equal(route.auth, 'required', 'the route must opt into DSH WebServer authentication')
 
+// --- no Peer: fail closed without reading account data -----------------------
 {
-  const result = await call(requestRoute, '/deepseek-usage/summary?debug=1')
-  assert.equal(result.status, 401)
-  assert.deepEqual(result.body, { ok: false, error: 'unauthorized' })
+  const result = await call(route, '/deepseek-usage/summary?debug=1')
+  assert.equal(result.status, 503)
+  assert.deepEqual(result.body, { ok: false, error: 'route admission unavailable' })
   assert.equal(result.headers['cache-control'], 'no-store')
-  assert.equal(fetchCalls, 0, 'rejected requests must not read the account balance')
+  assert.equal(fetchCalls, 0, 'a handler reached without a Peer must not read the balance')
 }
+
+// --- WebServer-admitted request gets the normal summary ----------------------
 {
-  rejection = 403
-  const result = await call(requestRoute, '/deepseek-usage/summary')
-  assert.equal(result.status, 403)
-  assert.deepEqual(result.body, { ok: false, error: 'forbidden' })
-  assert.equal(fetchCalls, 0)
-}
-{
-  // Admission runs before route matching: even an unknown path is rejected.
-  rejection = 401
-  const result = await call(requestRoute, '/deepseek-usage/other')
-  assert.equal(result.status, 401, 'admission must precede route matching')
-}
-{
-  rejection = undefined
-  const result = await call(requestRoute, '/deepseek-usage/summary')
+  const result = await call(route, '/deepseek-usage/summary', { principal: { kind: 'owner' } })
   assert.equal(result.status, 200)
   assert.equal(result.body.ok, true)
   assert.equal(result.body.balance.ok, true)
@@ -144,71 +118,15 @@ assert.equal(requestRoute.path, '/deepseek-usage')
   assert.equal(lastAuth, `Bearer ${TEST_KEY}`)
 }
 {
-  rejection = undefined
-  const result = await call(requestRoute, '/deepseek-usage/other')
+  const result = await call(route, '/deepseek-usage/other', { principal: { kind: 'owner' } })
   assert.equal(result.status, 404, 'admitted unknown paths keep their 404')
-}
-assert.equal(seenRequests, 5)
-
-// --- connection.admit (newer hosts) ----------------------------------------
-let admission
-const admitRoute = mount({
-  admit() {
-    return admission
-  },
-})
-{
-  admission = { rejection: 401 }
-  const result = await call(admitRoute, '/deepseek-usage/summary')
-  assert.equal(result.status, 401)
-  assert.equal(fetchCalls, 1, 'admit rejection must not fetch balance')
-}
-{
-  admission = { peer: { id: 'peer-stub' } }
-  const result = await call(admitRoute, '/deepseek-usage/summary')
-  assert.equal(result.status, 200)
-  assert.equal(result.body.ok, true)
-  assert.equal(fetchCalls, 2)
-}
-{
-  admission = { rejection: 403 }
-  const result = await call(admitRoute, '/deepseek-usage/summary')
-  assert.equal(result.status, 403)
-}
-
-// --- fail-closed edge cases -------------------------------------------------
-{
-  const throwingRoute = mount({
-    requestRejection() {
-      throw new Error('boom')
-    },
-  })
-  const result = await call(throwingRoute, '/deepseek-usage/summary')
-  assert.equal(result.status, 403, 'admission errors must fail closed')
-  assert.equal(fetchCalls, 2)
-}
-{
-  const emptyRoute = mount({})
-  const result = await call(emptyRoute, '/deepseek-usage/summary')
-  assert.equal(result.status, 503, 'a host without admission must refuse the route')
-  assert.equal(result.body.error, 'route admission unavailable')
-  assert.equal(fetchCalls, 2)
-}
-{
-  const noServiceRoute = mount(undefined)
-  const result = await call(noServiceRoute, '/deepseek-usage/summary')
-  assert.equal(result.status, 503)
-  assert.equal(fetchCalls, 2)
 }
 
 globalThis.fetch = realFetch
 if (previousKey === undefined) delete process.env[KEY_ENV]
 else process.env[KEY_ENV] = previousKey
 
-console.log('401 unauthenticated  : OK (no balance fetch)')
-console.log('403 forbidden        : OK (no balance fetch)')
-console.log('admission error      : OK (fail closed 403)')
-console.log('admit(req) fallback  : OK (rejection and peer shapes)')
-console.log('missing connection   : OK (fail closed 503)')
+console.log('auth policy          : required (WebServer admits before handler)')
+console.log('missing peer         : OK (fail closed 503, no balance fetch)')
 console.log('admitted summary     : OK (200 with balance)')
-console.log('route admission OK: summary route enforces DSH host admission')
+console.log('route admission OK: DSH 0.4 WebServer auth contract honored')

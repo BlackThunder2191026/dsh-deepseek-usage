@@ -21,13 +21,15 @@ const bundle = readFileSync(join(here, '..', 'lib', 'client.js'), 'utf8')
 /**
  * The exact `turns[turn]` shape the host route serves.
  *
- * Priced from the official CNY table for a Flash Turn at peak:
- * 196882/1e6*2 + 1251840/1e6*0.04 + 20902/1e6*8 = 0.6111 CNY.
+ * Main conversation priced from the official CNY table for a Flash Turn at
+ * peak: 196882/1e6*2 + 1251840/1e6*0.04 + 20902/1e6*8 = 0.6111 CNY. The Turn
+ * also carries one auto-review group whose own auxiliary calls cost 0.05 CNY,
+ * so the host publishes the merged amount 0.6611.
  */
 const STUB_TURN = {
   turn: 7,
   model: 'deepseek-flash',
-  amount: 0.6111,
+  amount: 0.6611,
   rate: 'peak',
   steps: 7,
   tokens: {
@@ -40,6 +42,18 @@ const STUB_TURN = {
     total: 1469624,
   },
   rates: { hit: 0.04, miss: 2, output: 8 },
+  search: { requests: 3, billable: 0, amount: 0, perThousand: 5 },
+  autoReview: {
+    turn: 7,
+    requests: 20,
+    priced: 20,
+    unpriced: 0,
+    amount: 0.05,
+    rate: 'offPeak',
+    updatedAt: 1,
+    tokens: { input: 500000, uncachedInput: 400000, cacheHit: 100000, cacheWrite: 0, output: 5000, reasoning: 0, total: 505000 },
+    rates: { hit: 0.02, miss: 1, output: 4 },
+  },
 }
 
 const server = createServer((_request, response) => {
@@ -59,8 +73,9 @@ const server = createServer((_request, response) => {
         at: Date.now(),
       },
       sessionId: 'session-stub',
-      // Two priced Turns so the task total has something to sum: 0.6111 + 0.1234.
-      turns: { 7: STUB_TURN, 8: { ...STUB_TURN, turn: 8, amount: 0.1234 } },
+      // Two priced Turns so the task total has something to sum:
+      // 0.6611 + 0.1734 = 0.8345 (each Turn includes its 0.05 auto-review).
+      turns: { 7: STUB_TURN, 8: { ...STUB_TURN, turn: 8, amount: 0.1734 } },
       serverTime: Date.now(),
     }),
   )
@@ -249,7 +264,7 @@ console.log(`sidebar (rail): ${rail.text || '(icon only)'}`)
 const tailProps = { turn: 7, seq: 10, sessionId: 'session-stub' }
 const tail = await draw(seat('deepseek-usage-turn-cost'), tailProps)
 console.log(`turn tail: ${tail.text}`)
-if (!tail.text.includes('6111')) throw new Error(`turn tail rendered no amount: ${tail.text}`)
+if (!tail.text.includes('6611')) throw new Error(`turn tail rendered no amount: ${tail.text}`)
 // The row is the cost pill alone: the token summary was deliberately dropped,
 // so the arrows must not appear on the collapsed row any more.
 for (const arrow of ['↑', '⇢', '↓']) {
@@ -260,9 +275,9 @@ if (tail.text.includes('tokens')) throw new Error(`collapsed row still carries a
 if (tail.text.includes('$')) throw new Error(`turn tail still shows a USD figure: ${tail.text}`)
 if (!tail.text.includes('¥')) throw new Error(`turn tail shows no converted amount: ${tail.text}`)
 // The task total is the sum of every priced Turn, shown beside the per-Turn pill:
-// 0.6111 + 0.1234 = 0.7345.
+// 0.6611 + 0.1734 = 0.8345.
 if (!tail.text.includes('任务总花费')) throw new Error(`turn tail has no task total label: ${tail.text}`)
-if (!tail.text.includes('0.7345')) throw new Error(`turn tail has no task total: ${tail.text}`)
+if (!tail.text.includes('0.8345')) throw new Error(`turn tail has no task total: ${tail.text}`)
 if ((tail.text.match(/任务总花费/g) ?? []).length !== 1) {
   throw new Error(`task total should appear exactly once: ${tail.text}`)
 }
@@ -279,7 +294,7 @@ const locationShape = {
 }
 const viaLocation = await draw(seat('deepseek-usage-turn-cost'), { ...tailProps, turn: locationShape })
 console.log(`turn tail (TurnLocation currency): ${viaLocation.text}`)
-if (!viaLocation.text.includes('6111')) {
+if (!viaLocation.text.includes('6611')) {
   throw new Error(`TurnLocation currency did not resolve to the priced Turn: ${viaLocation.text}`)
 }
 
@@ -363,7 +378,7 @@ const totalText = fullTextOf(row.tree).replace(/\s+/g, ' ').trim()
 console.log(`task total panel: ${totalText}`)
 for (const piece of [
   '任务总花费明细',
-  '¥0.7345',
+  '¥0.8345',
   '项目',
   'tokens',
   '单价',
@@ -376,6 +391,11 @@ for (const piece of [
   '高峰价',
   '已计价轮次',
   '2 轮',
+  '自动审查 · 40 次',
+  '¥0.1000',
+  '800,000',
+  '200,000',
+  '10,000',
 ]) {
   if (!totalText.includes(piece)) throw new Error(`task total panel missing ${piece}: ${totalText}`)
 }
@@ -398,6 +418,9 @@ if (row.cost.props['aria-expanded'] !== true) throw new Error('cost pill not mar
 if (row.total.props['aria-expanded'] !== false) throw new Error('total pill highlighted while cost panel is open')
 if (!turnText.includes('本轮花费明细')) throw new Error(`cost detail title missing: ${turnText}`)
 if (turnText.includes('任务总花费明细')) throw new Error('both panels rendered at once')
+for (const piece of ['自动审查 · 20 次', '¥0.0500', '400,000', '100,000', '5,000', '¥1 / 百万', '¥0.02 / 百万', '¥4 / 百万']) {
+  if (!turnText.includes(piece)) throw new Error(`turn panel missing auto-review ${piece}: ${turnText}`)
+}
 
 // Opening the other pill switches the panel and moves the highlight.
 row.total.props.onClick()
