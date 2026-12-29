@@ -44,7 +44,7 @@ const STUB_TURN = {
     total: 1469624,
   },
   rates: { hit: 0.04, miss: 2, output: 8 },
-  search: { requests: 3, billable: 0, amount: 0, perThousand: 5 },
+  search: { requests: 3, billable: 0, amount: 0, perRequest: 0.005, perThousand: 5 },
   autoReview: {
     turn: 7,
     requests: 20,

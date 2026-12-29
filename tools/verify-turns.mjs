@@ -37,9 +37,9 @@ const config = {
     },
   },
   money: { digitsLarge: 2, digitsSmall: 4 },
-  // 5 CNY per 1,000 Search/Fetch requests, billed only inside the official
-  // window: 2026-11-01 00:00 to 2026-11-18 12:00 Beijing.
-  search: { perThousand: 5 },
+  // 5 CNY per 1,000 Search/Fetch requests = 0.005 CNY per call, billed only
+  // inside the official window: 2026-11-01 00:00 to 2026-11-18 12:00 Beijing.
+  search: { perRequest: 0.005 },
 }
 
 /**
@@ -157,7 +157,7 @@ void shown
 
 // Synthetic logs pin the per-request Search window: a request before
 // 2026-11-01 00:00 Beijing was free for harness users, one inside the window
-// cost 5 CNY / 1,000, and from 2026-11-18 12:00 Beijing the tool call itself is
+// cost 0.005 CNY per call, and from 2026-11-18 12:00 Beijing the tool call itself is
 // free — its returned context is billed as tokens, which the token component
 // (1M miss + 1M output at peak = 10 CNY) already covers.
 {
@@ -193,6 +193,8 @@ void shown
     if (!priced) throw new Error(`${c.label}: turn was not priced`)
     if (priced.search.requests !== c.times.length) throw new Error(`${c.label}: requests ${priced.search.requests} != ${c.times.length}`)
     if (priced.search.billable !== c.billable) throw new Error(`${c.label}: billable ${priced.search.billable} != ${c.billable}`)
+    if (priced.search.perRequest !== 0.005) throw new Error(`${c.label}: perRequest ${priced.search.perRequest} != 0.005`)
+    if (Math.abs(priced.search.perThousand - 5) > 1e-9) throw new Error(`${c.label}: perThousand ${priced.search.perThousand} != 5`)
     if (Math.abs(priced.search.amount - c.amount) > 1e-9) throw new Error(`${c.label}: search amount ${priced.search.amount} != ${c.amount}`)
     const expected = priced.tokenAmount + c.amount
     if (!Number.isFinite(priced.amount) || Math.abs(priced.amount - expected) > 1e-6) {
@@ -203,4 +205,13 @@ void shown
     }
     console.log(`window ${c.label}: requests=${priced.search.requests} billable=${priced.search.billable} search=${priced.search.amount}`)
   }
+
+  // Legacy configs that still spell the official number as 5 CNY / 1,000 are
+  // folded to the same per-call 0.005 CNY and produce the same amount.
+  const legacy = computeTurnCosts(makeTurn(5, ['2026-11-18T11:59:59+08:00']), { ...config, search: { perThousand: 5 } })['5']
+  if (!legacy) throw new Error('legacy perThousand config: turn was not priced')
+  if (legacy.search.perRequest !== 0.005 || legacy.search.perThousand !== 5 || Math.abs(legacy.search.amount - 0.005) > 1e-9) {
+    throw new Error(`legacy perThousand config was not folded to per-call pricing: ${JSON.stringify(legacy.search)}`)
+  }
+  console.log('legacy perThousand=5 folded to perRequest=0.005: amount 0.005')
 }

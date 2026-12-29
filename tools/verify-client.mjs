@@ -184,8 +184,8 @@ const breakdown = TurnBreakdown({
   rate: 'peak',
   steps: 7,
   // Search was billed per request only from 2026-11-01 00:00 to 2026-11-18
-  // 12:00 Beijing (5 CNY per 1,000): a request inside that window is billable.
-  search: { requests: 3, billable: 3, amount: 0.015, perThousand: 5 },
+  // 12:00 Beijing (5 CNY per 1,000 = 0.005 CNY per call): all three are billable.
+  search: { requests: 3, billable: 3, amount: 0.015, perRequest: 0.005, perThousand: 5 },
   symbol: '¥',
 })
 const breakdownText = textOf(breakdown)
@@ -197,13 +197,14 @@ for (const formatted of ['196,882', '1,251,840', '4,096', '20,902']) {
   if (!breakdownText.includes(formatted)) throw new Error(`breakdown lost separators: ${formatted}`)
 }
 // The unit prices are printed exactly as the host served them, in CNY, each with
-// its own unit because the table now mixes per-million and per-thousand prices.
+// its own unit: per-million token prices and a folded per-call search price.
 for (const price of ['¥2', '¥0.04', '¥8']) {
   if (!breakdownText.includes(price)) throw new Error(`unit price not rendered: ${price} in ${breakdownText}`)
 }
 if (!breakdownText.includes('¥2 / 百万')) throw new Error(`token unit lost its unit: ${breakdownText}`)
 if (!breakdownText.includes('3 次')) throw new Error(`search request count not rendered: ${breakdownText}`)
-if (!breakdownText.includes('¥5 / 千次')) throw new Error(`search unit price not rendered: ${breakdownText}`)
+if (!breakdownText.includes('¥0.005 / 次')) throw new Error(`per-call search unit price not rendered: ${breakdownText}`)
+if (breakdownText.includes('千次')) throw new Error(`search unit price is still quoted per thousand: ${breakdownText}`)
 // A host that publishes no search field (an older host half) must not render a
 // stray "搜索请求 0 次" line.
 {
@@ -222,7 +223,7 @@ if (!breakdownText.includes('¥5 / 千次')) throw new Error(`search unit price 
 }
 // Requests at/after the 2026-11-18 12:00 Beijing cutoff add no per-request fee:
 // their returned context is billed as tokens, so the row names that instead of
-// quoting a per-thousand price it does not charge.
+// quoting a per-call price it does not charge.
 {
   const postCutoff = textOf(
     TurnBreakdown({
@@ -231,17 +232,18 @@ if (!breakdownText.includes('¥5 / 千次')) throw new Error(`search unit price 
       model: 'deepseek-flash',
       rate: 'offPeak',
       steps: 1,
-      search: { requests: 2, billable: 0, amount: 0, perThousand: 5 },
+      search: { requests: 2, billable: 0, amount: 0, perRequest: 0.005, perThousand: 5 },
       symbol: '¥',
     }),
   )
   if (!postCutoff.includes('2 次')) throw new Error(`post-cutoff search count not rendered: ${postCutoff}`)
   if (!postCutoff.includes('按 token 计费')) throw new Error(`post-cutoff search row lost its billing mode: ${postCutoff}`)
-  if (postCutoff.includes('¥5 / 千次')) throw new Error(`post-cutoff search row still quotes a per-request price: ${postCutoff}`)
+  if (postCutoff.includes('¥0.005 / 次')) throw new Error(`post-cutoff search row still quotes a per-call price: ${postCutoff}`)
   console.log('post-cutoff payload names token billing')
 }
 // An older host that publishes no `billable` field keeps the legacy unit-price
-// cell, so upgrading only the browser half still renders a sensible row.
+// cell; its per-thousand price is folded to the same per-call figure. Also
+// check a current payload whose per-call price is served directly.
 {
   const olderHost = textOf(
     TurnBreakdown({
@@ -254,8 +256,8 @@ if (!breakdownText.includes('¥5 / 千次')) throw new Error(`search unit price 
       symbol: '¥',
     }),
   )
-  if (!olderHost.includes('¥5 / 千次')) throw new Error(`older host lost its legacy unit price: ${olderHost}`)
-  console.log('older host keeps legacy search unit price')
+  if (!olderHost.includes('¥0.005 / 次')) throw new Error(`older host lost its folded per-call unit price: ${olderHost}`)
+  console.log('older host folds its legacy per-thousand price to ¥0.005 / 次')
 }
 if (breakdownText.includes('$')) throw new Error(`breakdown still shows a USD figure: ${breakdownText}`)
 if (breakdownText.includes('美元')) throw new Error(`breakdown still mentions USD in its copy: ${breakdownText}`)
@@ -355,7 +357,7 @@ const firstTurn = {
   rate: 'peak',
   steps: 7,
   amount: 0.6111,
-  search: { requests: 3, billable: 3, amount: 0.015, perThousand: 5 },
+  search: { requests: 3, billable: 3, amount: 0.015, perRequest: 0.005, perThousand: 5 },
 }
 const secondTurn = {
   tokens: { input: 1100, uncachedInput: 1000, cacheHit: 0, cacheWrite: 0, output: 100, reasoning: 0, total: 1100 },
@@ -364,7 +366,7 @@ const secondTurn = {
   rate: 'offPeak',
   steps: 1,
   amount: 0.1234,
-  search: { requests: 2, billable: 0, amount: 0, perThousand: 5 },
+  search: { requests: 2, billable: 0, amount: 0, perRequest: 0.005, perThousand: 5 },
 }
 const totalPanel = TotalBreakdown({
   turns: { 7: firstTurn, 8: secondTurn },
@@ -394,7 +396,7 @@ for (const expectedText of [
   '2 轮',
   '搜索请求',
   '5 次',
-  '¥5 / 千次',
+  '¥0.005 / 次',
 ]) {
   if (!totalText.includes(expectedText)) throw new Error(`total panel missing ${expectedText}: ${totalText}`)
 }
@@ -417,14 +419,14 @@ console.log(`rendered task total: ${totalText.replace(/\s+/g, ' ').trim().slice(
   const postCutoffText = textOf(TotalBreakdown({ turns: { 8: secondTurn }, symbol: '¥' }))
   if (!postCutoffText.includes('2 次')) throw new Error(`post-cutoff total search lost count: ${postCutoffText}`)
   if (!postCutoffText.includes('按 token 计费')) throw new Error(`post-cutoff total search lost billing mode: ${postCutoffText}`)
-  if (postCutoffText.includes('¥5 / 千次')) throw new Error(`post-cutoff total search still quotes per-request fee: ${postCutoffText}`)
+  if (postCutoffText.includes('¥0.005 / 次')) throw new Error(`post-cutoff total search still quotes per-call fee: ${postCutoffText}`)
   const olderHostText = textOf(
     TotalBreakdown({
       turns: { 7: { ...firstTurn, search: { requests: 1, amount: 0.005, perThousand: 5 } } },
       symbol: '¥',
     }),
   )
-  if (!olderHostText.includes('¥5 / 千次')) throw new Error(`older host total lost legacy search price: ${olderHostText}`)
+  if (!olderHostText.includes('¥0.005 / 次')) throw new Error(`older host total lost folded per-call search price: ${olderHostText}`)
 }
 
 // Malformed Turns must not poison the aggregate.
